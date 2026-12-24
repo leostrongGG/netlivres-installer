@@ -18,7 +18,7 @@ O instalador confere o domínio e o curinga no DNS, a disponibilidade das portas
 Substitua o domínio e o e-mail do administrador. Para verificar os pré-requisitos sem iniciar a instalação, acrescente `--verificar` antes do domínio.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/leostrongGG/netlivres-installer/v0.1.0-rc.1/install.sh | sudo bash -s -- piloto.exemplo.com admin@exemplo.com
+curl -fsSL https://raw.githubusercontent.com/leostrongGG/netlivres-installer/v0.1.0-rc.2/install.sh | sudo bash -s -- piloto.exemplo.com admin@exemplo.com
 ```
 
 O script tem privilégios administrativos. Para revisar o conteúdo antes de executar, baixe `install.sh`, confira o SHA-256 por um canal confiável e execute `sudo bash install.sh piloto.exemplo.com admin@exemplo.com`.
@@ -27,6 +27,29 @@ Confirme o IPv4 e os dados antes de digitar `INSTALAR`. O instalador pede o toke
 
 ## Acesso
 
-Entre em `https://piloto.exemplo.com/login/` com o e-mail informado. Consulte a senha inicial em terminal privado com `sudo cat /opt/netlivres/segredos/admin`. Troque a senha e remova esse arquivo após confirmar o novo login. Guarde backups das configurações e dos volumes, com a chave da aplicação protegida separadamente do banco.
+Entre em `https://piloto.exemplo.com/login/` com o e-mail informado. No final, o instalador exibe a senha inicial diretamente no terminal da sessão SSH. Não compartilhe a tela ou uma gravação desse terminal. Troque a senha e remova o arquivo de uso inicial `/opt/netlivres/segredos/admin` depois de validar o novo login. Guarde backups das configurações e dos volumes, com a chave da aplicação protegida separadamente do banco.
 
 A execução recusa instalações existentes. Para verificar o estado, use `sudo docker compose -f /opt/netlivres/compose.yaml ps -a`. O serviço init deve terminar com sucesso. Para reiniciar após uma parada, use `sudo docker compose -f /opt/netlivres/compose.yaml up -d --pull never`. Preserve os volumes em caso de falha.
+
+## Concluir a verificação após um timeout
+
+Se o banco foi preparado e os serviços estão ativos, não reinstale. O script tenta HTTPS até quatro vezes por rota. Código de saída 2 após o aviso de HTTPS pendente indica que os serviços subiram e falta verificar a conexão. Confira os logs do Caddy com `sudo docker compose -f /opt/netlivres/compose.yaml logs --tail=60 web`. Use o comando a seguir em sessão privada para repetir as verificações e mostrar a senha inicial se ela ainda corresponder ao administrador. O comando atende também a instalações da primeira versão.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leostrongGG/netlivres-installer/v0.1.0-rc.2/update.sh | sudo bash -s -- --finalizar
+```
+
+## Atualizar uma instalação
+
+A versão dos scripts é independente da imagem do aplicativo. Os scripts v0.1.0-rc.2 mantêm a imagem 0.1.0-rc.1. A publicação de uma nova imagem requer distribuir uma nova versão do atualizador com o digest aprovado. A versão indicada no link é o destino. O comando não segue a tag latest.
+
+```bash
+# Diagnóstico sem exibir a senha nem trocar imagens
+curl -fsSL https://raw.githubusercontent.com/leostrongGG/netlivres-installer/v0.1.0-rc.2/update.sh | sudo bash -s -- --verificar
+```
+
+Para aplicar uma versão mais recente, use o endereço do script aprovado para a nova versão sem `--verificar`. Se a versão instalada for igual ou mais recente, o script preserva os serviços e confere o HTTPS. Em uma atualização, confirme com `ATUALIZAR` e forneça o token de leitura somente no terminal quando solicitado.
+
+A atualização cobre a imagem da aplicação com arquivos de banco idênticos. Preserva configurações, chaves, credenciais, volumes, MariaDB e Caddy. Não executa APT, migrations ou seeds. Planeje indisponibilidade e mantenha backup externo completo. O script para os serviços da aplicação, grava uma cópia local do banco, dos dados da aplicação e das configurações em `/opt/netlivres/backups`, troca a imagem e verifica a saúde. As chaves, certificados e volumes de infraestrutura dependem do seu backup externo.
+
+Se a ativação falhar, o script tenta retomar a versão anterior. Não restaura automaticamente o SQL nem apaga volumes. Em caso de interrupção com o marcador `/opt/netlivres/atualizacao-pendente`, preserve os arquivos e verifique o estado da instalação e do backup antes de continuar.

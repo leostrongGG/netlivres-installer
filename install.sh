@@ -19,22 +19,16 @@ netlivres_install() (
     work=$(mktemp -d /tmp/netlivres-install.XXXXXXXX)
     trap 'rm -rf -- "$work"' EXIT
     cd "$work"
-    cat > 'instalar.py' <<'NETLIVRES_149e66bc24c0a52e'
-#!/usr/bin/env python3
-"""Instalação interna em uma VPS Linux amd64 nova."""
-import argparse
+    cat > 'comum.py' <<'NETLIVRES_460bb20d93159835'
+"""Operações comuns aos scripts de instalação e atualização."""
 import base64
 import getpass
 import hashlib
-import ipaddress
 import json
 import os
 from pathlib import Path
-import platform
 import re
-import secrets
-import shutil
-import socket
+import time
 import subprocess
 import sys
 import tempfile
@@ -88,6 +82,109 @@ def get_image(archive):
                     '--entrypoint', 'sha256sum', image, '/opt/netlivre/manifest.json')
     require(result.split()[0] == RELEASE['inventario'], 'Inventário da imagem divergente.')
     return image
+
+
+def docker_local():
+    for key in list(os.environ):
+        if key.startswith('COMPOSE_') or key in ('DOCKER_CONTEXT', 'DOCKER_HOST', 'DOCKER_DEFAULT_PLATFORM'):
+            del os.environ[key]
+    os.environ['DOCKER_HOST'] = 'unix:///var/run/docker.sock'
+
+
+def check_https(compose, domain, local, samples=True):
+    with tempfile.TemporaryDirectory() as tmp:
+        curl = ['curl', '-q', '--silent', '--show-error', '--noproxy', '*', '--max-time', '35',
+                '-o', '/dev/null', '-w', '%{http_code}']
+        if local:
+            ca = str(Path(tmp) / 'ca.crt')
+            run(*compose, 'cp', 'web:/data/caddy/pki/authorities/local/root.crt', ca)
+            curl.extend(['--cacert', ca])
+        port = 18443 if local else 443
+        pages = [(domain, '/', '200'), (domain, '/.env', '403'), ('minhaconta.' + domain, '/login', '200')]
+        if samples:
+            pages.append(('modelo1.' + domain, '/', '200'))
+        for host, path, expected in pages:
+            # A primeira conexão pode aguardar a emissão do certificado pelo Caddy.
+            for attempt in range(1, 5):
+                result = subprocess.run([*curl, '--connect-to', f'{host}:443:127.0.0.1:{port}',
+                                         'https://' + host + path], capture_output=True, text=True)
+                status = result.stdout.strip()
+                if result.returncode == 0 and status == expected:
+                    print(f'HTTPS {status} {host}{path}', flush=True)
+                    break
+                detail = f'curl {result.returncode}' if result.returncode else f'HTTP {status}'
+                if attempt == 4 or (not result.returncode and status not in ('502', '503', '504')):
+                    raise RuntimeError(f'{host}{path} — {detail}')
+                print(f'HTTPS {host}{path} — {detail}. Nova tentativa em {attempt * 3}s.', flush=True)
+                time.sleep(attempt * 3)
+
+
+def show_password(root, compose, domain):
+    # A senha segue por stdin até o PHP e volta apenas para o TTY, nunca no log do processo.
+    admin = root / 'segredos/admin'
+    if not admin.is_file() or admin.is_symlink():
+        print('A senha inicial não está disponível. Use a senha atual do administrador.')
+        return
+    password = admin.read_text().strip()
+    if not re.fullmatch('[0-9a-f]{64}', password):
+        print('Formato da senha inicial inesperado. Nenhuma credencial foi alterada.')
+        return
+    verify = """require '/srv/app/_core/_includes/fast_config.php';
+$db = new mysqli($fast_db_host, $fast_db_user, $fast_db_pass, $fast_db_name, $fast_db_port);
+$user = $db->query("SELECT email,password FROM users WHERE id=1 AND level='1'")->fetch_assoc();
+if (!$user || !password_verify(stream_get_contents(STDIN), $user['password'])) exit(3);
+echo $user['email'];"""
+    result = subprocess.run([*compose, 'exec', '-T', 'app', 'php8.5', '-r', verify],
+                            input=password, capture_output=True, text=True)
+    if result.returncode == 3:
+        print('A senha inicial já mudou. Use a senha atual do administrador.')
+        return
+    if result.returncode or not result.stdout.isprintable():
+        print('Não foi possível validar a senha inicial. Repita update.sh --finalizar.')
+        return
+    try:
+        with open('/dev/tty', 'w', encoding='utf-8') as terminal:
+            terminal.write(f'\nAcesso administrativo — https://{domain}/login/\n'
+                           f'E-mail: {result.stdout}\nSenha inicial: {password}\n'
+                           'Não compartilhe esta tela. Troque a senha após o primeiro acesso.\n')
+    except OSError:
+        print('Abra uma sessão SSH interativa e execute update.sh --finalizar para ver a senha.')
+
+
+def finish(root, compose, domain, local, reveal=False, samples=True):
+    pending = False
+    try:
+        check_https(compose, domain, local, samples)
+        print(f'HTTPS verificado. Acesse https://{domain}/login/', flush=True)
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as error:
+        pending = True
+        print(f'Verificação HTTPS pendente — {error}. Não reinstale. Aguarde antes de acessar.')
+        print(f'Confira docker compose -f {root}/compose.yaml logs --tail=60 web e repita update.sh --verificar.')
+    if reveal:
+        show_password(root, compose, domain)
+    if pending:
+        raise SystemExit(2)
+NETLIVRES_460bb20d93159835
+    cat > 'instalar.py' <<'NETLIVRES_10ad93c8f9a88d5d'
+#!/usr/bin/env python3
+"""Instalação interna em uma VPS Linux amd64 nova."""
+import argparse
+import base64
+import ipaddress
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from comum import HERE, RELEASE, docker_local, finish, get_image, output, require, run
 
 
 def check_domain(domain):
@@ -197,23 +294,6 @@ CHAT_PRIVATE_DIR=/var/lib/netlivre/chat
     shutil.copyfile(HERE / 'release.json', stage / 'release.json')
 
 
-def check_https(compose, domain, local):
-    with tempfile.TemporaryDirectory() as tmp:
-        curl = ['curl', '--silent', '--show-error', '--noproxy', '*', '--max-time', '60',
-                '-o', '/dev/null', '-w', '%{http_code}']
-        if local:
-            ca = str(Path(tmp) / 'ca.crt')
-            run(*compose, 'cp', 'web:/data/caddy/pki/authorities/local/root.crt', ca)
-            curl.extend(['--cacert', ca])
-        port = 18443 if local else 443
-        for host, path, code in [(domain, '/', '200'), (domain, '/.env', '403'),
-                                 ('minhaconta.' + domain, '/login', '200'),
-                                 ('modelo1.' + domain, '/', '200')]:
-            status = output(*curl, '--connect-to', f'{host}:443:127.0.0.1:{port}', 'https://' + host + path)
-            require(status == code, f'Confira {host}{path} — HTTP {status}')
-            print(f'HTTPS {status} {host}{path}')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('dominio', nargs='?', help='Domínio principal da VPS')
@@ -228,10 +308,7 @@ def main():
         parser.error('Informe domínio e e-mail juntos, fora do modo de teste local.')
     require(local or args.verificar or os.geteuid() == 0, 'Execute na VPS com sudo.')
     require(sys.version_info >= (3, 11), 'Use Python 3.11 ou superior.')
-    for key in list(os.environ):
-        if key.startswith('COMPOSE_') or key in ('DOCKER_CONTEXT', 'DOCKER_HOST', 'DOCKER_DEFAULT_PLATFORM'):
-            del os.environ[key]
-    os.environ['DOCKER_HOST'] = 'unix:///var/run/docker.sock'
+    docker_local()
     root = args.teste_local.absolute() if local else Path('/opt/netlivres')
     project = 'netlivre-vps-teste' if local else 'netlivre-vps'
     if not local:
@@ -281,9 +358,8 @@ def main():
         '-e', 'NETLIVRE_ADMIN_PASSWORD_FILE=/run/secrets/admin', '-e', 'NETLIVRE_ADMIN_EMAIL=' + email,
         'init', 'install')
     run(*compose, 'up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '180')
-    check_https(compose, domain, local)
-    print(f'Instalação verificada. Abra https://{domain}/login/ com {email}.')
-    print(f'Senha inicial em {admin}. Troque a senha e remova esse arquivo.')
+    print('Banco inicializado e serviços ativos. Instalação concluída.', flush=True)
+    finish(root, compose, domain, local, reveal=not local)
 
 
 if __name__ == '__main__':
@@ -291,7 +367,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Instalação interrompida — {error}')
-NETLIVRES_149e66bc24c0a52e
+NETLIVRES_10ad93c8f9a88d5d
     cat > 'ubuntu.sh' <<'NETLIVRES_cac629b509cd0819'
 #!/usr/bin/env bash
 # Provisionamento da VPS dedicada. Nunca alterar permissões do socket ou o grupo docker.
