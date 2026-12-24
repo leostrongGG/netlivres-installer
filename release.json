@@ -1,0 +1,8 @@
+{
+  "formato": 1,
+  "versao": "0.1.0-rc.1",
+  "imagem": "ghcr.io/leostronggg/netlivre@sha256:8b737ae0a6874dcf70012b17f63878ebec666a3a99445aae0f27d0f41656e783",
+  "inventario": "2b1cb03c815e7a117991ee80e3eaa9f247f55b078949c14c3fb3aa6cad36c08f",
+  "install_sha256": "d8b3cc850b6f4dfabf0361ca6c047149a9c1cc81ce7af232fcfebdb9bc6ebfe9",
+  "update_sha256": "bd8040bfafe09385c1e6c2f8b8ee18b4322653f97b4c7ddc2de38586652acb83"
+}
