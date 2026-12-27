@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Atualizador Netlivres. Uso: bash update.sh [--verificar | --finalizar]
+# Atualizador Netlivres. Uso: bash update.sh [--verificar | --finalizar | --salvar-ghcr | --remover-ghcr]
 set -euo pipefail
 umask 077
 
@@ -7,11 +7,12 @@ netlivres_update() (
     if (( $# > 1 )); then echo 'Informe somente uma opção.' >&2; exit 2; fi
     case "${1:-}" in
         --help|-h)
-            echo 'Uso: bash update.sh [--verificar | --finalizar]'
+            echo 'Uso: bash update.sh [--verificar | --finalizar | --salvar-ghcr | --remover-ghcr]'
+            echo '--salvar-ghcr guarda ou substitui a credencial de leitura. --remover-ghcr remove a cópia local.'
             echo 'Sem opção, consulta a versão publicada e exige ATUALIZAR para aplicá-la.'
             echo '--verificar apenas confere os serviços. --finalizar também mostra a senha inicial válida no terminal.'
             exit 0 ;;
-        ''|--verificar|--finalizar) ;;
+        ''|--verificar|--finalizar|--salvar-ghcr|--remover-ghcr) ;;
         *) echo 'Opção inválida. Use --help.' >&2; exit 2 ;;
     esac
     [[ $EUID == 0 ]] || { echo 'Execute na VPS com sudo.' >&2; exit 1; }
@@ -19,7 +20,7 @@ netlivres_update() (
     trap 'rm -rf -- "$work"' EXIT
     cp -- release.json "$work/release.json"
     cd "$work"
-    cat > 'comum.py' <<'NETLIVRES_460bb20d93159835'
+    cat > 'comum.py' <<'NETLIVRES_acbf8f6f25134acd'
 """Operações comuns aos scripts de instalação e atualização."""
 import base64
 import getpass
@@ -36,6 +37,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 RELEASE = json.loads((HERE / 'release.json').read_text())
 IMAGE = RELEASE['imagem']
+GHCR_FILE = Path('/etc/netlivres/ghcr.cred')
+GHCR_NAME = 'netlivres-ghcr'
 
 
 def require(condition, message):
@@ -56,7 +59,50 @@ def installed(image):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
-def get_image(archive):
+def ghcr_command(token, *command):
+    # A configuração Docker só existe em memória durante a operação.
+    require(re.fullmatch(r'[a-zA-Z0-9_]+', token), 'Token GHCR inválido.')
+    require(os.path.ismount('/dev/shm'), 'O armazenamento temporário /dev/shm está indisponível.')
+    with tempfile.TemporaryDirectory(dir='/dev/shm', prefix='netlivre-ghcr-') as config:
+        auth = base64.b64encode(('leostrongGG:' + token).encode()).decode()
+        (Path(config) / 'config.json').write_text(json.dumps({'auths': {'ghcr.io': {'auth': auth}}}))
+        run('docker', '--config', config, *command)
+
+
+def ask_ghcr():
+    require(sys.stdin.isatty(), 'Abra uma sessão interativa para autenticar no GHCR.')
+    return getpass.getpass('Token clássico GitHub de leostrongGG com read:packages: ')
+
+
+def save_ghcr():
+    token = ask_ghcr()
+    # Conferir o pacote remoto mesmo se a imagem já estiver no cache do Docker.
+    try:
+        ghcr_command(token, 'buildx', 'imagetools', 'inspect', IMAGE)
+    except subprocess.CalledProcessError:
+        sys.exit('Falha ao verificar o pacote no GHCR. Confira o token e a conexão antes de tentar novamente.')
+    directory = GHCR_FILE.parent
+    directory.mkdir(mode=0o700, exist_ok=True)
+    require(not directory.is_symlink() and directory.stat().st_uid == os.geteuid()
+            and not directory.stat().st_mode & 0o077, 'Confira as permissões de /etc/netlivres.')
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        encrypted = Path(tmp) / GHCR_FILE.name
+        run('systemd-creds', 'encrypt', '--with-key=host', '--name=' + GHCR_NAME,
+            '-', encrypted, input=token.encode())
+        encrypted.chmod(0o600)
+        os.replace(encrypted, GHCR_FILE)
+    print('Credencial GHCR salva para os próximos downloads nesta VPS.')
+
+
+def read_ghcr():
+    if not GHCR_FILE.exists():
+        return ask_ghcr()
+    require(not GHCR_FILE.is_symlink() and GHCR_FILE.is_file() and GHCR_FILE.stat().st_uid == os.geteuid()
+            and not GHCR_FILE.stat().st_mode & 0o077, 'Confira as permissões da credencial GHCR.')
+    return output('systemd-creds', 'decrypt', '--name=' + GHCR_NAME, GHCR_FILE, '-')
+
+
+def get_image(archive, *, use_saved=False):
     image = IMAGE
     if archive:
         require('arquivo_sha256' in RELEASE, 'Este pacote requer o GHCR.')
@@ -70,14 +116,13 @@ def get_image(archive):
                         IMAGE.split('@')[1], 'A etiqueta local já está ocupada. Confira o Docker.')
             run('docker', 'image', 'load', stdin=stream)
     elif not installed(image):
-        require(sys.stdin.isatty(), 'Abra uma sessão interativa para autenticar no GHCR.')
-        with tempfile.TemporaryDirectory(prefix='netlivre-ghcr-') as config:
-            # Sem persistir credencial em ~/.docker ou entregá-la ao Compose.
-            token = getpass.getpass('Token clássico GitHub de leostrongGG com read:packages: ')
-            require(token and token.isascii(), 'Token inválido.')
-            auth = base64.b64encode(('leostrongGG:' + token).encode()).decode()
-            (Path(config) / 'config.json').write_text(json.dumps({'auths': {'ghcr.io': {'auth': auth}}}))
-            run('docker', '--config', config, 'pull', image)
+        token = read_ghcr() if use_saved else ask_ghcr()
+        try:
+            ghcr_command(token, 'pull', image)
+        except subprocess.CalledProcessError:
+            if use_saved and GHCR_FILE.exists():
+                print('Confira a conexão e a validade do token. Para substituí-lo, use --salvar-ghcr.', file=sys.stderr)
+            raise
     result = output('docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
                     '--entrypoint', 'sha256sum', image, '/opt/netlivre/manifest.json')
     require(result.split()[0] == RELEASE['inventario'], 'Inventário da imagem divergente.')
@@ -164,8 +209,8 @@ def finish(root, compose, domain, local, reveal=False, samples=True):
         show_password(root, compose, domain)
     if pending:
         raise SystemExit(2)
-NETLIVRES_460bb20d93159835
-    cat > 'atualizar.py' <<'NETLIVRES_cf9b0f87e46a02f3'
+NETLIVRES_acbf8f6f25134acd
+    cat > 'atualizar.py' <<'NETLIVRES_b9fe9ebfc2dd5ce3'
 #!/usr/bin/env python3
 """Atualiza manualmente a aplicação com backup e migrações explicitamente homologadas."""
 import argparse
@@ -181,7 +226,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from comum import IMAGE, RELEASE, check_https, docker_local, finish, get_image, output, require, run
+from comum import GHCR_FILE, RELEASE, check_https, docker_local, finish, get_image, output, require, run, save_ghcr
 
 HORARIO = 'db/migrations/2026-12-26_001_horario_24h.sql'
 HORARIO_SHA = '77289ba1316d2c94c5bb5cc485fbedfd4cad556af3009ff6efbab548d21f4a94'
@@ -291,7 +336,7 @@ def start(compose):
 
 
 def upgrade(root, compose, current, image, domain, local):
-    target = get_image(None)
+    target = get_image(None, use_saved=not local)
     migrate = compatibility(compose, current, target)
     yaml, metadata = root / 'compose.yaml', root / 'release.json'
     original, before = yaml.read_bytes(), metadata.read_bytes()
@@ -352,6 +397,8 @@ def upgrade(root, compose, current, image, domain, local):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--salvar-ghcr', action='store_true', help='Validar e guardar ou substituir a credencial de leitura')
+    modes.add_argument('--remover-ghcr', action='store_true', help='Remover a credencial de leitura desta VPS')
     modes.add_argument('--verificar', action='store_true', help='Conferir a versão e o HTTPS sem atualizar')
     modes.add_argument('--finalizar', action='store_true', help='Reverificar a instalação e exibir a senha inicial no terminal')
     parser.add_argument('--teste-local', type=Path, help=argparse.SUPPRESS)
@@ -362,6 +409,14 @@ def main():
     os.umask(0o077)
     docker_local()
     require(os.geteuid() == 0 or local, 'Execute com sudo na VPS.')
+    if args.salvar_ghcr or args.remover_ghcr:
+        require(not local, 'Gerenciamento de credenciais disponível apenas na VPS.')
+        if args.remover_ghcr:
+            GHCR_FILE.unlink(missing_ok=True)
+            print('Credencial local removida. A revogação no GitHub é independente.')
+        else:
+            save_ghcr()
+        return
     require(root.is_dir() and not root.is_symlink() and (local or root.stat().st_uid == 0)
             and not root.stat().st_mode & 0o077, f'Confira o diretório privado {root}. Não reinstale.')
     lock = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -394,7 +449,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Confira o estado em /opt/netlivres antes de prosseguir — {error}')
-NETLIVRES_cf9b0f87e46a02f3
+NETLIVRES_b9fe9ebfc2dd5ce3
 
     if [[ "${1:-}" == --verificar ]]; then
         python3 -I atualizar.py "$@" </dev/null

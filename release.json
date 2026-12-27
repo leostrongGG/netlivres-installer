@@ -3,6 +3,6 @@
   "versao": "0.1.0-rc.2",
   "imagem": "ghcr.io/leostronggg/netlivre@sha256:6ef56550f66e2b932c79f7ba79f9d056ea53c373a365cfd5ca7e00da855a4d84",
   "inventario": "86dbcf0b6e46db25e2a6eacd1479af5cfc08ca5d9dc3d11df605638e740b19a6",
-  "install_sha256": "20f0da96d4dbb9c9a53c4d8b8480c69893272218cb4a9ef69643992a7431f8c8",
-  "update_sha256": "db0c5eeadb92d5fcfbfa3dcfa82d5454a5e3a413e4528ab605af9a9e8460757d"
+  "install_sha256": "d3a5b261855f198bcbb91731186ca82e83cad3d996f09bee4f9ad2d4918d60b3",
+  "update_sha256": "96b1b656ee28009d9e1af6fc6e635929a562e2dc70474c1f992a8de612c949b6"
 }

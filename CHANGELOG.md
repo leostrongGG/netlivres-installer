@@ -1,5 +1,10 @@
 # Histórico da distribuição
 
+## Armazenamento opcional da credencial GHCR
+
+- `--salvar-ghcr` valida o acesso ao pacote e guarda o token de leitura com a chave do host. `--remover-ghcr` apaga a cópia local.
+- O atualizador reutiliza a credencial para baixar imagens. A confirmação manual e a versão 0.1.0-rc.2 permanecem.
+
 ## Imagem 0.1.0-rc.2 e atualização manual
 
 - Correções nos painéis, na navegação, no PDV, nos cadastros de lojas, nos pagamentos e na edição de layout.

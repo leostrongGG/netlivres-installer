@@ -21,7 +21,7 @@ Os endereços curtos são `https://get.netlivres.com/` e `https://update.netlivr
 - Ubuntu Server 24.04 LTS amd64 limpo, com systemd, APT e acesso de administrador. Use uma VPS dedicada. Não rode em um servidor de produção ou com outra instalação do Docker.
 - Portas TCP 80 e 443 livres e acessíveis pela internet. A instalação publica o site com HTTPS pelo Caddy.
 - Registros DNS A para o domínio e o curinga de lojas, apontando diretamente para o mesmo IPv4 da VPS. Por exemplo, use `piloto.exemplo.com` e `*.piloto.exemplo.com`, sem proxy ou AAAA.
-- Acesso de leitura ao pacote privado do GHCR. Use um token clássico de curta duração com `read:packages` da conta autorizada. Nunca coloque o token no comando.
+- Acesso de leitura ao pacote privado do GHCR. Use um token clássico com validade definida e `read:packages` da conta autorizada. Nunca coloque o token no comando.
 
 ## Instalar
 
@@ -68,7 +68,25 @@ Para solicitar a atualização manual, execute
 curl -fsSL https://raw.githubusercontent.com/leostrongGG/netlivres-installer/v0.1.0-rc.3/update.sh | sudo bash
 ```
 
-Se a versão instalada for igual ou mais recente, o script preserva os serviços e confere o HTTPS. Em uma atualização, confirme com `ATUALIZAR` e forneça o token de leitura somente no terminal quando solicitado.
+### Guardar o acesso ao GHCR nesta VPS
+
+Após a instalação, execute uma vez em terminal privado como root. Use um token clássico com `read:packages` da conta autorizada. O comando verifica o pacote remoto e guarda a credencial para os próximos downloads. Repita o comando para substituir o token quando expirar ou for revogado.
+
+```bash
+curl -fsSL https://update.netlivres.com | sudo bash -s -- --salvar-ghcr
+```
+
+O Ubuntu 24.04 usa `systemd-creds` com a chave do host. O arquivo `/etc/netlivres/ghcr.cred` pertence ao root e tem permissão 0600. A configuração temporária do Docker fica em `/dev/shm` durante a consulta ou o download. O root da VPS pode recuperar o token. Proteja também a chave do host e os snapshots. Para uma VPS nova, cadastre outra credencial. O token fica fora dos volumes e do backup da aplicação.
+
+Para apagar o arquivo local, execute o comando abaixo. Para invalidar a credencial no GitHub, revogue o token na conta.
+
+```bash
+curl -fsSL https://update.netlivres.com | sudo bash -s -- --remover-ghcr
+```
+
+### Atualizar a aplicação
+
+Se a versão instalada for igual ou mais recente, o script preserva os serviços e confere o HTTPS. Em uma atualização, confirme com `ATUALIZAR` e forneça o token de leitura somente no terminal quando solicitado. O atualizador reutiliza a credencial salva e só consulta o GHCR se precisar baixar a imagem.
 
 A atualização para a imagem 0.1.0-rc.2 permite somente bancos com arquivos idênticos ou a inclusão da migração revisada de horários 24h. O atualizador confere o inventário e o SHA-256 do arquivo. Qualquer outra diferença nos arquivos do banco interrompe a operação antes de parar os serviços. A migração preserva os horários existentes. A atualização mantém configurações, chaves, credenciais, volumes, MariaDB e Caddy, sem executar APT nem reaplicar os dados iniciais.
 
