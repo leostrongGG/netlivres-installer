@@ -1,5 +1,11 @@
 # Histórico da distribuição
 
+## Imagem 0.1.0-rc.2 e atualização manual
+
+- Correções nos painéis, na navegação, no PDV, nos cadastros de lojas, nos pagamentos e na edição de layout.
+- Horários 24h com migração verificada, backup antes da troca e retorno condicionado à preservação dos dados.
+- Correção da verificação das imagens de infraestrutura em instalações novas. Os comandos e as entradas permanentes continuam os mesmos.
+
 ## v0.1.0-rc.3
 
 - Entradas permanentes para instalar e atualizar manualmente, com verificação da assinatura Ed25519 e dos hashes dos scripts.

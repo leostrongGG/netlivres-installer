@@ -166,7 +166,7 @@ def finish(root, compose, domain, local, reveal=False, samples=True):
     if pending:
         raise SystemExit(2)
 NETLIVRES_460bb20d93159835
-    cat > 'instalar.py' <<'NETLIVRES_10ad93c8f9a88d5d'
+    cat > 'instalar.py' <<'NETLIVRES_58f4ba604e2995ac'
 #!/usr/bin/env python3
 """Instalação interna em uma VPS Linux amd64 nova."""
 import argparse
@@ -185,7 +185,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from comum import HERE, RELEASE, docker_local, finish, get_image, output, require, run
+from comum import HERE, RELEASE, docker_local, finish, get_image, installed, output, require, run
 
 
 def check_domain(domain):
@@ -368,7 +368,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Instalação interrompida — {error}')
-NETLIVRES_10ad93c8f9a88d5d
+NETLIVRES_58f4ba604e2995ac
     cat > 'ubuntu.sh' <<'NETLIVRES_cac629b509cd0819'
 #!/usr/bin/env bash
 # Provisionamento da VPS dedicada. Nunca alterar permissões do socket ou o grupo docker.

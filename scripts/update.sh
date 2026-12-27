@@ -165,9 +165,9 @@ def finish(root, compose, domain, local, reveal=False, samples=True):
     if pending:
         raise SystemExit(2)
 NETLIVRES_460bb20d93159835
-    cat > 'atualizar.py' <<'NETLIVRES_552be17d6ba9b344'
+    cat > 'atualizar.py' <<'NETLIVRES_cf9b0f87e46a02f3'
 #!/usr/bin/env python3
-"""Atualiza a imagem da aplicação sem alterar o schema, credenciais ou serviços de infraestrutura."""
+"""Atualiza manualmente a aplicação com backup e migrações explicitamente homologadas."""
 import argparse
 import fcntl
 import hashlib
@@ -182,6 +182,9 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from comum import IMAGE, RELEASE, check_https, docker_local, finish, get_image, output, require, run
+
+HORARIO = 'db/migrations/2026-12-26_001_horario_24h.sql'
+HORARIO_SHA = '77289ba1316d2c94c5bb5cc485fbedfd4cad556af3009ff6efbab548d21f4a94'
 
 
 def version(value):
@@ -246,8 +249,13 @@ def compatibility(compose, current, new_image):
     old = subprocess.check_output([*compose, 'exec', '-T', 'app', 'cat', path])
     new = subprocess.check_output(['docker', 'run', '--rm', '--network', 'none', '--pull', 'never',
                                    '--entrypoint', 'cat', new_image, path])
-    require(db_files(old, current['inventario']) == db_files(new, RELEASE['inventario']),
+    before = db_files(old, current['inventario'])
+    after = db_files(new, RELEASE['inventario'])
+    if before == after:
+        return False
+    require(HORARIO not in before and after == {**before, HORARIO: HORARIO_SHA},
             'A versão exige uma atualização de banco separada. Nenhum serviço foi interrompido.')
+    return True
 
 
 def save(path, data):
@@ -274,8 +282,8 @@ def backup(compose, directory):
     (directory / 'backup-ok').touch()
 
 
-def activate(compose, previous):
-    run(*compose, 'run', '--rm', '-T', '--no-deps', 'init', 'refresh', previous)
+def activate(compose, previous, action='refresh'):
+    run(*compose, 'run', '--rm', '-T', '--no-deps', 'init', action, previous)
 
 
 def start(compose):
@@ -284,7 +292,7 @@ def start(compose):
 
 def upgrade(root, compose, current, image, domain, local):
     target = get_image(None)
-    compatibility(compose, current, target)
+    migrate = compatibility(compose, current, target)
     yaml, metadata = root / 'compose.yaml', root / 'release.json'
     original, before = yaml.read_bytes(), metadata.read_bytes()
     needle = f'  image: {image}\n'.encode()
@@ -299,20 +307,33 @@ def upgrade(root, compose, current, image, domain, local):
     pending = root / 'atualizacao-pendente'
     save(pending, str(directory).encode())
     swapped = False
+    attempted = False
     try:
         run(*compose, 'stop', '-t', '90', 'web', 'scheduler', 'app')
+        if migrate:
+            run(*compose, 'run', '--rm', '-T', '--no-deps', 'init', 'verify')
         backup(compose, directory)
         save(yaml, changed)
         swapped = True
         run(*compose, 'config', '--quiet')
-        activate(compose, current['inventario'])
+        if migrate:
+            print('Aplicando a migração de horários 24h após o backup.', flush=True)
+            attempted = True
+            activate(compose, current['inventario'], 'upgrade-24h')
+        else:
+            activate(compose, current['inventario'])
         start(compose)
+        runtime(compose, 'netlivre-vps-teste' if local else 'netlivre-vps', RELEASE)
         check_https(compose, domain, local, samples=False)
         save(metadata, (json.dumps(RELEASE, indent=2) + '\n').encode())
     except (Exception, SystemExit, KeyboardInterrupt):
         print('Atualização interrompida. Retomando a versão anterior.', file=sys.stderr)
         if swapped:
             run(*compose, 'stop', '-t', '90', 'web', 'scheduler', 'app')
+            if attempted:
+                # Usar a imagem nova enquanto o Compose ainda aponta para ela.
+                # Se já houver dados 24h, manter o marcador para recuperação assistida.
+                activate(compose, current['inventario'], 'revert-24h')
             save(yaml, original)
             save(metadata, before)
             try:
@@ -363,7 +384,7 @@ def main():
         finish(root, compose, domain, local, samples=False)
         return
     require(sys.stdin.isatty(), 'Use um terminal SSH interativo para atualizar.')
-    print('Será feito backup com interrupção temporária da aplicação. Preserve cópia externa dos dados e chaves.')
+    print('Será feito backup com interrupção temporária da aplicação. A atualização pode incluir a migração de horários 24h. Preserve cópia externa dos dados e chaves.')
     require(input('Para prosseguir, digite ATUALIZAR: ') == 'ATUALIZAR', 'Cancelado.')
     upgrade(root, compose, current, image, domain, local)
 
@@ -373,7 +394,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Confira o estado em /opt/netlivres antes de prosseguir — {error}')
-NETLIVRES_552be17d6ba9b344
+NETLIVRES_cf9b0f87e46a02f3
 
     if [[ "${1:-}" == --verificar ]]; then
         python3 -I atualizar.py "$@" </dev/null
