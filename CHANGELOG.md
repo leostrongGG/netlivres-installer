@@ -1,5 +1,11 @@
 # Histórico da distribuição
 
+## Imagem 0.1.0-rc.3 e atualização manual
+
+- Capas separadas para celular e computador, busca flutuante no celular, rodapé revisado para privacidade e seção de texto em Markdown no layout das lojas.
+- Unificação da modalidade de taxa fixa de entrega, reabertura de sugestões de bairros, normalização de cores hexadecimais e ordenação livre da seção de banners.
+- Migração verificada de capa desktop com backup local prévio e proteção de dados no retorno.
+
 ## Armazenamento opcional da credencial GHCR
 
 - `--salvar-ghcr` valida o acesso ao pacote e guarda o token de leitura com a chave do host. `--remover-ghcr` apaga a cópia local.

@@ -210,7 +210,7 @@ def finish(root, compose, domain, local, reveal=False, samples=True):
     if pending:
         raise SystemExit(2)
 NETLIVRES_acbf8f6f25134acd
-    cat > 'atualizar.py' <<'NETLIVRES_b9fe9ebfc2dd5ce3'
+    cat > 'atualizar.py' <<'NETLIVRES_a55917a8d461c46e'
 #!/usr/bin/env python3
 """Atualiza manualmente a aplicação com backup e migrações explicitamente homologadas."""
 import argparse
@@ -230,6 +230,12 @@ from comum import GHCR_FILE, RELEASE, check_https, docker_local, finish, get_ima
 
 HORARIO = 'db/migrations/2026-12-26_001_horario_24h.sql'
 HORARIO_SHA = '77289ba1316d2c94c5bb5cc485fbedfd4cad556af3009ff6efbab548d21f4a94'
+CAPA_DESKTOP = 'db/migrations/2026-12-28_001_capa_desktop.sql'
+CAPA_DESKTOP_SHA = 'f81736802a1301e9a2f5b0f6992b98f7863c62f734fd2b40f5eaddebad8a0ec8'
+REVIEWED_MIGRATIONS = (
+    (HORARIO, HORARIO_SHA, '24h'),
+    (CAPA_DESKTOP, CAPA_DESKTOP_SHA, 'capa-desktop'),
+)
 
 
 def version(value):
@@ -297,10 +303,30 @@ def compatibility(compose, current, new_image):
     before = db_files(old, current['inventario'])
     after = db_files(new, RELEASE['inventario'])
     if before == after:
-        return False
-    require(HORARIO not in before and after == {**before, HORARIO: HORARIO_SHA},
+        return ()
+    added = []
+    started = False
+    for sql, sha, slug in REVIEWED_MIGRATIONS:
+        if sql in before:
+            require(not started and before[sql] == sha,
+                    'A versão exige uma atualização de banco separada. Nenhum serviço foi interrompido.')
+        else:
+            started = True
+            if sql in after:
+                added.append((sql, sha, slug))
+    expected = {**before, **{sql: sha for sql, sha, _ in added}}
+    # Se uma migração revisada intermediária estiver ausente enquanto uma posterior entrou, bloqueia.
+    missing_middle = False
+    seen_missing_in_after = False
+    for sql, _, _ in REVIEWED_MIGRATIONS:
+        if sql not in before:
+            if sql not in after:
+                seen_missing_in_after = True
+            elif seen_missing_in_after:
+                missing_middle = True
+    require(added and not missing_middle and after == expected,
             'A versão exige uma atualização de banco separada. Nenhum serviço foi interrompido.')
-    return True
+    return tuple(slug for _, _, slug in added)
 
 
 def save(path, data):
@@ -362,9 +388,11 @@ def upgrade(root, compose, current, image, domain, local):
         swapped = True
         run(*compose, 'config', '--quiet')
         if migrate:
-            print('Aplicando a migração de horários 24h após o backup.', flush=True)
-            attempted = True
-            activate(compose, current['inventario'], 'upgrade-24h')
+            steps = ('24h',) if migrate is True else tuple(migrate)
+            suffix = '-'.join(steps)
+            print(f'Aplicando migrações homologadas ({suffix}) após o backup.', flush=True)
+            attempted = suffix
+            activate(compose, current['inventario'], f'upgrade-{suffix}')
         else:
             activate(compose, current['inventario'])
         start(compose)
@@ -377,8 +405,9 @@ def upgrade(root, compose, current, image, domain, local):
             run(*compose, 'stop', '-t', '90', 'web', 'scheduler', 'app')
             if attempted:
                 # Usar a imagem nova enquanto o Compose ainda aponta para ela.
-                # Se já houver dados 24h, manter o marcador para recuperação assistida.
-                activate(compose, current['inventario'], 'revert-24h')
+                # Se já houver dados incompatíveis, manter o marcador para recuperação assistida.
+                suffix = '24h' if attempted is True else attempted
+                activate(compose, current['inventario'], f'revert-{suffix}')
             save(yaml, original)
             save(metadata, before)
             try:
@@ -449,7 +478,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Confira o estado em /opt/netlivres antes de prosseguir — {error}')
-NETLIVRES_b9fe9ebfc2dd5ce3
+NETLIVRES_a55917a8d461c46e
 
     if [[ "${1:-}" == --verificar ]]; then
         python3 -I atualizar.py "$@" </dev/null
