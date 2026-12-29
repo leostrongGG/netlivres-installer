@@ -1,5 +1,10 @@
 # Histórico da distribuição
 
+## Imagem 0.1.0-rc.4 e atualização manual
+
+- Autenticação entre domínios (`minhaconta` e estabelecimentos com domínio próprio ativo), mantendo login, sessão persistente de 30 dias, retorno à loja e logout sincronizados.
+- Unificação de sessão e validação entre `www` e domínio raiz, retorno direto ao checkout após cadastro de endereço ou edição de perfil e ajustes nas rotas de sacola e pedidos.
+
 ## Imagem 0.1.0-rc.3 e atualização manual
 
 - Capas separadas para celular e computador, busca flutuante no celular, rodapé revisado para privacidade e seção de texto em Markdown no layout das lojas.
