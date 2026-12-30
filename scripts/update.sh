@@ -210,7 +210,7 @@ def finish(root, compose, domain, local, reveal=False, samples=True):
     if pending:
         raise SystemExit(2)
 NETLIVRES_acbf8f6f25134acd
-    cat > 'atualizar.py' <<'NETLIVRES_a55917a8d461c46e'
+    cat > 'atualizar.py' <<'NETLIVRES_301a3167e245a5b7'
 #!/usr/bin/env python3
 """Atualiza manualmente a aplicação com backup e migrações explicitamente homologadas."""
 import argparse
@@ -232,9 +232,12 @@ HORARIO = 'db/migrations/2026-12-26_001_horario_24h.sql'
 HORARIO_SHA = '77289ba1316d2c94c5bb5cc485fbedfd4cad556af3009ff6efbab548d21f4a94'
 CAPA_DESKTOP = 'db/migrations/2026-12-28_001_capa_desktop.sql'
 CAPA_DESKTOP_SHA = 'f81736802a1301e9a2f5b0f6992b98f7863c62f734fd2b40f5eaddebad8a0ec8'
+BANNERS_SEM_VIDEO = 'db/migrations/2026-12-30_001_banners_remover_video_link.sql'
+BANNERS_SEM_VIDEO_SHA = '4107676cbbfe6d055582c50198e964718127e34fad5c54979ddeee1e3447b2eb'
 REVIEWED_MIGRATIONS = (
     (HORARIO, HORARIO_SHA, '24h'),
     (CAPA_DESKTOP, CAPA_DESKTOP_SHA, 'capa-desktop'),
+    (BANNERS_SEM_VIDEO, BANNERS_SEM_VIDEO_SHA, 'banners-sem-video'),
 )
 
 
@@ -478,7 +481,7 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as error:
         sys.exit(f'Confira o estado em /opt/netlivres antes de prosseguir — {error}')
-NETLIVRES_a55917a8d461c46e
+NETLIVRES_301a3167e245a5b7
 
     if [[ "${1:-}" == --verificar ]]; then
         python3 -I atualizar.py "$@" </dev/null
