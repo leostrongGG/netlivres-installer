@@ -1,5 +1,11 @@
 # Histórico da distribuição
 
+## Imagem 0.1.0-rc.6 e atualização manual
+
+- Classificação `+18` por categoria de produtos no painel, administração e API v1, ocultando automaticamente produtos de categorias restritas na Vitrine, Vendas Online e recomendações de Minha Conta para visitantes e clientes sem `+18` habilitado.
+- Proteção de decimais com vírgula e validação de colunas na exportação e importação em massa de produtos via CSV.
+- Migração homologada de categorias `+18` com backup local prévio e proteção de dados na reversão.
+
 ## Imagem 0.1.0-rc.5 e atualização manual
 
 - Reconhecimento automático de login do cliente ao acessar lojas com domínio próprio ativo, mantendo sessão sincronizada entre subdomínios e domínios externos.

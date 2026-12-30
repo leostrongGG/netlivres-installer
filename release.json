@@ -1,8 +1,8 @@
 {
   "formato": 1,
-  "versao": "0.1.0-rc.5",
-  "imagem": "ghcr.io/leostronggg/netlivre@sha256:b92abff6594690c7dc47d37e5e1c4c143c32e643d2a9431ce8c5c9ff2b94fa79",
-  "inventario": "d0d2779cd7ef42596a3971ab5ff38524d4521650a16d39328093e740bb1160e2",
+  "versao": "0.1.0-rc.6",
+  "imagem": "ghcr.io/leostronggg/netlivre@sha256:55fb4ab6cc4e433ab910f61d5dc3ce91e858259c146e28d48d9f1bff85357935",
+  "inventario": "8f5f752ba716e1528a8b6c7f064b19738c9420e95fde472bc4dd8df7e51ff5f9",
   "install_sha256": "d3a5b261855f198bcbb91731186ca82e83cad3d996f09bee4f9ad2d4918d60b3",
-  "update_sha256": "8bd23e4ef270f2924d05c51a5864fd6c2df0370da9cd407bd209ad56b55a0039"
+  "update_sha256": "4bc9417149849df6bbf47dbeb60a6272e7e855f2254e499525a5a21f008d979e"
 }
